@@ -1,0 +1,111 @@
+---
+title: Quarto with R
+author: Daniel Chen
+date: today
+engine: knitr
+knitr:
+  opts_chunk:
+    dev: "png"  # render without a display
+bibliography: references.bib
+citeproc: true  # same citation engine for all formats, including typst
+format:
+  html:
+    output-file: demo-r.html
+    toc: true
+    embed-resources: true
+  pdf:
+    output-file: demo-r-latex.pdf
+  typst:
+    output-file: demo-r-typst.pdf
+---
+
+## The data
+
+One source file holds prose, code, and results: literate programming
+[@knuth1984]. The `penguins` data [@gorman2014] ships with R as of 4.5.
+
+```{r}
+#| message: false
+library(ggplot2)
+library(gt)
+
+penguins <- na.omit(penguins)
+head(penguins)
+```
+
+## A figure
+
+Bill length rises with flipper length in all three species (@fig-bill),
+drawn with ggplot2 [@wickham2016].
+
+```{r}
+#| label: fig-bill
+#| fig-cap: Bill length against flipper length, by species.
+#| fig-alt: Scatter plot of bill length versus flipper length with a positive linear trend for each of the three species.
+ggplot(penguins, aes(flipper_len, bill_len, color = species)) +
+  geom_point(alpha = 0.7) +
+  geom_smooth(method = "lm", formula = y ~ x, se = FALSE) +
+  labs(x = "Flipper length (mm)", y = "Bill length (mm)") +
+  theme_minimal()
+```
+
+## A table
+
+@tbl-species summarizes the same measurements with gt [@iannone2025gt].
+
+```{r}
+#| label: tbl-species
+#| tbl-cap: Mean measurements by species.
+aggregate(cbind(bill_len, flipper_len, body_mass) ~ species, penguins, mean) |>
+  gt() |>
+  fmt_number(decimals = 1) |>
+  cols_label(
+    bill_len = "Bill (mm)",
+    flipper_len = "Flipper (mm)",
+    body_mass = "Mass (g)"
+  ) |>
+  tab_source_note("Palmer Station LTER")
+```
+
+## A model
+
+The trend in @fig-bill suggests the linear model
+
+$$
+y_i = \beta_0 + \beta_1 x_i + \varepsilon_i
+$$ {#eq-model}
+
+with least squares estimates
+
+$$
+\begin{aligned}
+\hat{\beta}_1 &= \frac{\sum_i (x_i - \bar{x})(y_i - \bar{y})}{\sum_i (x_i - \bar{x})^2} \\
+\hat{\beta}_0 &= \bar{y} - \hat{\beta}_1 \bar{x}
+\end{aligned}
+$$ {#eq-ols}
+
+```{r}
+fit <- lm(bill_len ~ flipper_len, data = penguins)
+coef(fit)
+```
+
+Plugging the data into @eq-ols gives $\hat{\beta}_1 = `r round(coef(fit)[2], 3)`$:
+each extra millimetre of flipper adds about `r round(coef(fit)[2], 2)` mm of bill,
+and @eq-model explains $R^2 = `r round(summary(fit)$r.squared, 2)`$ of the variance.
+None of those numbers are typed in; each is an inline R expression that
+recomputes every time the document renders.
+
+## An image
+
+Static images cross-reference too (@fig-penguin).
+
+![A penguin, drawn by matplotlib.](images/penguin.png){#fig-penguin width=180}
+
+::: {.callout-tip}
+One source, three renders: `quarto render demo-r.qmd --to html` / `pdf` / `typst`.
+:::
+
+*This example document was generated entirely by [Claude](https://claude.com/claude-code) --
+the prose, code, equations, citations, and the `references.bib` bibliography.*
+
+## References

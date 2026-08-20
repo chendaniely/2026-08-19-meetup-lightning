@@ -1,0 +1,182 @@
+---
+title: Quarto with R and Python together
+author: Daniel Chen
+date: today
+engine: knitr
+knitr:
+  opts_chunk:
+    dev: "png"  # render without a display
+bibliography: references.bib
+citeproc: true
+format:
+  html:
+    output-file: demo-polyglot.html
+    toc: true
+    embed-resources: true
+  pdf:
+    output-file: demo-polyglot-latex.pdf
+  typst:
+    output-file: demo-polyglot-typst.pdf
+---
+
+## One document, two languages
+
+The knitr engine runs the R chunks. reticulate [@ushey2025reticulate] runs
+the Python chunks in an embedded session that lasts the whole render, so
+objects in each language persist across chunks and are visible from the
+other language.
+
+```{r}
+#| message: false
+library(reticulate)
+use_virtualenv("./.venv", required = TRUE)
+```
+
+## R to Python
+
+Start in R with the penguins data [@gorman2014]:
+
+```{r}
+penguins <- na.omit(penguins)
+nrow(penguins)
+```
+
+Python sees every R object as `r.<name>`, and a data frame arrives as a
+pandas DataFrame [@mckinney2010]:
+
+```{python}
+import pandas as pd
+
+type(r.penguins)
+```
+
+Now compute each species mean @eq-groupmean in Python, where $n_g$ is the
+number of penguins in species $g$:
+
+$$
+\bar{y}_g = \frac{1}{n_g} \sum_{i \in g} y_i
+$$ {#eq-groupmean}
+
+The species means recombine into the overall mean as a weighted sum:
+
+$$
+\begin{aligned}
+\bar{y} &= \frac{1}{n} \sum_{g} n_g \, \bar{y}_g \\
+n &= \sum_{g} n_g
+\end{aligned}
+$$ {#eq-grand}
+
+```{python}
+mass_by_species = (
+    r.penguins.groupby("species", observed=True)["body_mass"]
+    .agg(n="size", mean_mass="mean")
+    .reset_index()
+)
+mass_by_species
+```
+
+## Python back to R
+
+R sees every Python object as `py$<name>`. @fig-roundtrip plots the
+original R data with ggplot2 [@wickham2016] and overlays the means
+computed in Python.
+
+```{r}
+#| label: fig-roundtrip
+#| fig-cap: R data, with the Python-computed species means as diamonds.
+#| fig-alt: Jittered points of body mass by species, with a large diamond marking each species mean computed in Python.
+library(ggplot2)
+
+ggplot(penguins, aes(species, body_mass, color = species)) +
+  geom_jitter(width = 0.2, alpha = 0.4) +
+  geom_point(
+    data = py$mass_by_species,
+    aes(species, mean_mass),
+    shape = 18, size = 6
+  ) +
+  labs(x = NULL, y = "Body mass (g)") +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+Inline code crosses languages too, and @eq-grand checks out: weighting the
+pandas means by their counts gives
+`r round(weighted.mean(py$mass_by_species$mean_mass, py$mass_by_species$n), 1)` g,
+which matches R's own `mean(penguins$body_mass)`,
+`r round(mean(penguins$body_mass), 1)` g.
+
+## Bonus: one database, three query languages
+
+Load the same data into SQLite [@hipp2025sqlite]:
+
+```{r}
+library(DBI)
+
+con <- dbConnect(RSQLite::SQLite(), "penguins.sqlite")
+dbWriteTable(con, "penguins", penguins, overwrite = TRUE)
+```
+
+### SQL
+
+A `sql` chunk runs against the DBI connection directly:
+
+```{sql}
+--| connection: con
+SELECT species,
+       COUNT(*)                 AS n,
+       ROUND(AVG(body_mass), 1) AS mean_mass
+FROM penguins
+GROUP BY species
+```
+
+### R, via dplyr and dbplyr
+
+dbplyr [@wickham2025dbplyr] generates that SQL from dplyr code, and
+`show_query()` prints what it will send to the database:
+
+```{r}
+#| message: false
+library(dplyr)
+
+species_stats <- tbl(con, "penguins") |>
+  group_by(species) |>
+  summarize(n = n(), mean_mass = round(mean(body_mass, na.rm = TRUE), 1))
+
+show_query(species_stats)
+collect(species_stats)
+```
+
+### Python
+
+Python's built-in `sqlite3` module reads the same file:
+
+```{python}
+import sqlite3
+
+con_py = sqlite3.connect("penguins.sqlite")
+pd.read_sql_query(
+    """
+    SELECT species, COUNT(*) AS n, ROUND(AVG(body_mass), 1) AS mean_mass
+    FROM penguins
+    GROUP BY species
+    """,
+    con_py,
+)
+```
+
+All three return the same three rows.
+
+```{python}
+#| include: false
+con_py.close()
+```
+
+```{r}
+#| include: false
+dbDisconnect(con)
+```
+
+*This example document was generated entirely by [Claude](https://claude.com/claude-code) --
+the prose, code, equations, citations, and the `references.bib` bibliography.*
+
+## References

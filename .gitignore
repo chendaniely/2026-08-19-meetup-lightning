@@ -1,0 +1,8 @@
+.venv/
+.quarto/
+.jupyter_cache/
+*_files/
+*.tex
+*.log
+*.quarto_ipynb
+.Rproj.user/

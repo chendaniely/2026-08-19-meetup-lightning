@@ -1,0 +1,108 @@
+---
+title: Quarto with Python
+author: Daniel Chen
+date: today
+bibliography: references.bib
+citeproc: true
+format:
+  html:
+    output-file: demo-python.html
+    toc: true
+    embed-resources: true
+  pdf:
+    output-file: demo-python-latex.pdf
+  typst:
+    output-file: demo-python-typst.pdf
+---
+
+## The data
+
+Same idea as the R document [@knuth1984]: prose, code, and output in one file.
+`gtcars` ships with Great Tables.
+
+```{python}
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from great_tables import GT
+from great_tables.data import gtcars
+
+cars = gtcars[["mfr", "model", "ctry_origin", "hp", "mpg_h", "msrp"]].dropna()
+cars.head()
+```
+
+## A figure
+
+Fuel economy falls as horsepower rises (@fig-hp), drawn with Matplotlib
+[@hunter2007].
+
+```{python}
+#| label: fig-hp
+#| fig-cap: Highway fuel economy against horsepower.
+#| fig-alt: Scatter plot showing highway mpg decreasing as horsepower increases.
+fig, ax = plt.subplots()
+ax.scatter(cars["hp"], cars["mpg_h"], alpha=0.7)
+ax.set_xlabel("Horsepower")
+ax.set_ylabel("Highway mpg")
+plt.show()
+```
+
+## A table
+
+@tbl-origin groups the cars with pandas [@mckinney2010] and formats them with
+Great Tables.
+
+```{python}
+#| label: tbl-origin
+#| tbl-cap: Cars by country of origin.
+summary = (
+    cars.groupby("ctry_origin")
+    .agg(n=("model", "size"), hp=("hp", "mean"), msrp=("msrp", "mean"))
+    .reset_index()
+)
+(
+    GT(summary)
+    .fmt_number(columns="hp", decimals=0)
+    .fmt_currency(columns="msrp", decimals=0)
+    .cols_label(ctry_origin="Country", n="Cars", hp="Mean hp", msrp="Mean price")
+)
+```
+
+## A model
+
+@fig-hp suggests
+
+$$
+\text{mpg}_i = \beta_0 + \beta_1 \, \text{hp}_i + \varepsilon_i
+$$ {#eq-mpg}
+
+and the fit is judged by
+
+$$
+\begin{aligned}
+r &= \frac{\operatorname{cov}(x, y)}{s_x \, s_y} \\
+R^2 &= r^2
+\end{aligned}
+$$ {#eq-r2}
+
+```{python}
+b1, b0 = np.polyfit(cars["hp"], cars["mpg_h"], 1)
+r = np.corrcoef(cars["hp"], cars["mpg_h"])[0, 1]
+round(b0, 2), round(b1, 4), round(r**2, 2)
+```
+
+Fitting @eq-mpg, every extra 100 hp costs about
+`{python} f"{abs(b1) * 100:.1f}"` mpg on the highway, and @eq-r2 gives
+$R^2$ = `{python} f"{r**2:.2f}"`. Neither number is typed in; both are
+inline Python expressions that recompute every time the document renders.
+
+::: {.callout-note}
+The HTML version of @tbl-origin is the full Great Tables output; the LaTeX and
+Typst PDFs show whatever each format can manage. Compatibility varies, and that
+is part of the demo.
+:::
+
+*This example document was generated entirely by [Claude](https://claude.com/claude-code) --
+the prose, code, equations, citations, and the `references.bib` bibliography.*
+
+## References
